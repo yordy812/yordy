@@ -1,0 +1,382 @@
+ <!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Escape Infinito - Juego Completo</title>
+  
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body, html {
+      height: 100%;
+      background: linear-gradient(135deg, #0f2027, #203a43, #2c5364);
+      font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+      color: #00f7ff;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      overflow: hidden;
+      user-select: none;
+    }
+
+    #container {
+      position: relative;
+      width: 820px;
+      height: 560px;
+      background: #111;
+      border: 4px solid #00f7ff;
+      border-radius: 12px;
+      box-shadow: 0 0 20px #00f7ffaa;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    canvas {
+      background: #222;
+      border-radius: 8px;
+    }
+
+    button {
+      margin-top: 20px;
+      padding: 12px 25px;
+      font-size: 20px;
+      font-weight: bold;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+      background: #00f7ff;
+      color: #111;
+      box-shadow: 0 0 10px #00f7ff88;
+      transition: background-color 0.3s ease;
+    }
+
+    button:hover {
+      background-color: #00c4d1;
+    }
+
+    #scoreDisplay {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      font-size: 24px;
+      font-weight: bold;
+      color: #00f7ff;
+      user-select: none;
+    }
+
+    #recordDisplay {
+      position: absolute;
+      top: 20px;
+      right: 20px;
+      font-size: 20px;
+      color: #00f7ffbb;
+      user-select: none;
+    }
+
+    #startScreen, #gameOverScreen {
+      position: absolute;
+      top: 0; left: 0;
+      width: 100%; height: 100%;
+      background: rgba(0,0,0,0.9);
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      align-items: center;
+      z-index: 10;
+      border-radius: 12px;
+      color: #00f7ff;
+      text-align: center;
+      padding: 20px;
+    }
+
+    #gameOverScreen h1 {
+      font-size: 48px;
+      margin-bottom: 20px;
+      color: #ff0044;
+      text-shadow: 0 0 10px #ff0044aa;
+    }
+
+    #gameOverScreen p {
+      font-size: 24px;
+      margin-bottom: 20px;
+      user-select: none;
+    }
+
+  </style>
+</head>
+<body>
+    
+    
+  <div id="container">
+    <canvas id="gameCanvas" width="800" height="500"></canvas>
+    <div id="scoreDisplay">Tiempo: 0 s</div>
+    <div id="recordDisplay">Récord: 0 s</div>
+
+    <!-- Pantalla de Inicio -->
+    <div id="startScreen">
+      <h1>Escape Infinito</h1>
+      <p>Sobrevive el mayor tiempo posible<br>esquivando los enemigos.</p>
+      <button id="startButton">Jugar</button>
+    </div>
+
+    <!-- Pantalla de Game Over -->
+    <div id="gameOverScreen" style="display:none;">
+      <h1>¡GAME OVER!</h1>
+      <p id="finalScore">Tiempo: 0 segundos</p>
+      <button id="retryButton">Reintentar</button>
+    </div>
+  </div>
+
+  <!-- Sonidos -->
+  <audio id="bgMusic" loop>
+    <source src="https://cdn.pixabay.com/download/audio/2022/08/16/audio_6d09bfce67.mp3?filename=fast-techno-ambience-11648.mp3" type="audio/mpeg">
+    Tu navegador no soporta audio.
+  </audio>
+
+  <audio id="hitSound">
+    <source src="https://freesound.org/data/previews/256/256113_3263906-lq.mp3" type="audio/mpeg">
+  </audio>
+
+  <script>
+    // --- Variables globales ---
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+
+    const player = {
+      x: 400,
+      y: 250,
+      size: 20,
+      speed: 6,
+      color: '#00ff00'
+    };
+
+    let enemies = [];
+    let keys = {};
+    let gameOver = false;
+    let score = 0;
+    let spawnInterval;
+    let scoreInterval;
+    let difficultyInterval;
+    let animationFrameId;
+
+    const scoreDisplay = document.getElementById('scoreDisplay');
+    const recordDisplay = document.getElementById('recordDisplay');
+    const startScreen = document.getElementById('startScreen');
+    const gameOverScreen = document.getElementById('gameOverScreen');
+    const finalScoreText = document.getElementById('finalScore');
+    const startButton = document.getElementById('startButton');
+    const retryButton = document.getElementById('retryButton');
+
+    const bgMusic = document.getElementById('bgMusic');
+    const hitSound = document.getElementById('hitSound');
+
+    // --- Funciones ---
+
+    function drawPlayer() {
+      ctx.fillStyle = player.color;
+      ctx.fillRect(player.x, player.y, player.size, player.size);
+    }
+
+    function movePlayer() {
+      if (keys['ArrowUp'] || keys['w']) player.y -= player.speed;
+      if (keys['ArrowDown'] || keys['s']) player.y += player.speed;
+      if (keys['ArrowLeft'] || keys['a']) player.x -= player.speed;
+      if (keys['ArrowRight'] || keys['d']) player.x += player.speed;
+
+      // Límites del canvas
+      player.x = Math.max(0, Math.min(canvas.width - player.size, player.x));
+      player.y = Math.max(0, Math.min(canvas.height - player.size, player.y));
+    }
+
+    function spawnEnemy() {
+      const size = 20;
+      const edge = Math.floor(Math.random() * 4);
+      let x, y;
+
+      if (edge === 0) { x = 0; y = Math.random() * canvas.height; }
+      else if (edge === 1) { x = canvas.width - size; y = Math.random() * canvas.height; }
+      else if (edge === 2) { x = Math.random() * canvas.width; y = 0; }
+      else { x = Math.random() * canvas.width; y = canvas.height - size; }
+
+      enemies.push({
+        x,
+        y,
+        size,
+        speed: 1 + Math.random() * 2,
+        color: '#ff0033'
+      });
+    }
+
+    function drawEnemies() {
+      for (let e of enemies) {
+        ctx.fillStyle = e.color;
+        ctx.fillRect(e.x, e.y, e.size, e.size);
+      }
+    }
+
+    function moveEnemies() {
+      for (let e of enemies) {
+        const dx = player.x - e.x;
+        const dy = player.y - e.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        e.x += (dx / dist) * e.speed;
+        e.y += (dy / dist) * e.speed;
+      }
+    }
+
+    function checkCollision() {
+      for (let e of enemies) {
+        if (
+          player.x < e.x + e.size &&
+          player.x + player.size > e.x &&
+          player.y < e.y + e.size &&
+          player.y + player.size > e.y
+        ) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    function updateScore() {
+      scoreDisplay.textContent = `Tiempo: ${score} s`;
+      const record = localStorage.getItem('escapeInfinitoRecord') || 0;
+      recordDisplay.textContent = `Récord: ${record} s`;
+    }
+
+    function startGame() {
+      // Reset
+      player.x = canvas.width / 2 - player.size / 2;
+      player.y = canvas.height / 2 - player.size / 2;
+      enemies = [];
+      keys = {};
+      gameOver = false;
+      score = 0;
+      updateScore();
+
+      startScreen.style.display = 'none';
+      gameOverScreen.style.display = 'none';
+
+      bgMusic.currentTime = 0;
+      bgMusic.volume = 0.3;
+      bgMusic.play();
+
+      // Intervalos
+      spawnInterval = setInterval(spawnEnemy, 1500);
+      scoreInterval = setInterval(() => {
+        if (!gameOver) {
+          score++;
+          updateScore();
+        }
+      }, 1000);
+      difficultyInterval = setInterval(() => {
+        enemies.forEach(e => e.speed += 0.2);
+      }, 5000);
+
+      animationFrameId = requestAnimationFrame(gameLoop);
+    }
+
+    function endGame() {
+      gameOver = true;
+      bgMusic.pause();
+      hitSound.play();
+
+      clearInterval(spawnInterval);
+      clearInterval(scoreInterval);
+      clearInterval(difficultyInterval);
+
+      // Guardar récord
+      const record = localStorage.getItem('escapeInfinitoRecord') || 0;
+      if (score > record) {
+        localStorage.setItem('escapeInfinitoRecord', score);
+      }
+
+      finalScoreText.textContent = `Tiempo: ${score} segundos`;
+      updateScore();
+
+      gameOverScreen.style.display = 'flex';
+    }
+
+    function gameLoop() {
+      if (gameOver) {
+        cancelAnimationFrame(animationFrameId);
+        return;
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      movePlayer();
+      moveEnemies();
+
+      drawPlayer();
+      drawEnemies();
+
+      if (checkCollision()) {
+        endGame();
+        return;
+      }
+
+      animationFrameId = requestAnimationFrame(gameLoop);
+    }
+
+    // --- Eventos ---
+
+    document.addEventListener('keydown', e => {
+      keys[e.key] = true;
+    });
+
+    document.addEventListener('keyup', e => {
+      keys[e.key] = false;
+    });
+
+    startButton.addEventListener('click', startGame);
+    retryButton.addEventListener('click', startGame);
+
+    // Mostrar récord al cargar
+    updateScore();
+    // --- Comunicación con el servidor ---
+const API_URL = 'http://localhost:3000'; // Asegúrate que coincida con tu backend
+
+async function getRecordFromServer() {
+  try {
+    const res = await fetch(`${API_URL}/record`);
+    const data = await res.json();
+    return data.record || 0;
+  } catch (error) {
+    console.error('Error al obtener récord:', error);
+    return 0;
+  }
+}
+
+async function sendRecordToServer(score) {
+  try {
+    const res = await fetch(`${API_URL}/record`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ score })
+    });
+    return await res.json();
+  } catch (error) {
+    console.error('Error al guardar récord:', error);
+    return { success: false };
+  }
+}
+function updateScoreDisplay() {
+  scoreDisplay.textContent = `Tiempo: ${score} s`;
+}
+async function updateRecordDisplay() {
+  const record = await getRecordFromServer();
+  recordDisplay.textContent = `Récord: ${record} s`;
+  
+  
+}
+
+  </script>
+</body>
+</html>
